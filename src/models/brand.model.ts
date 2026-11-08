@@ -82,6 +82,7 @@ export const BrandMongooseModule = MongooseModule.forFeatureAsync([
                     this.slug = generateSlug(this.slug);
                 }
             })
+            return schema;
         }
     },
 ]);
