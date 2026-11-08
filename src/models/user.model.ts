@@ -10,8 +10,9 @@ import { Role } from '../common/enums/role.js';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { SecurityService } from '../common/modules/security/security.service.js';
 import { SecurityModule } from '../common/modules/security/security.module.js';
+import { IUser } from '../common/interface/user.interface.js';
 
-export type UserDocument = HydratedDocument<User>;
+export type UserHydratedDocument = HydratedDocument<IUser>;
 
 @Schema({
     timestamps: true,
