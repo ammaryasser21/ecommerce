@@ -9,7 +9,7 @@ import {
 import { CreateBrandDto } from './dto/create-brand.dto.js';
 import { UpdateBrandDto } from './dto/update-brand.dto.js';
 
-import type { UserDocument } from '../../models/user.model.js';
+import type { UserHydratedDocument } from '../../models/user.model.js';
 import { BrandRepository } from '../../repository/brand.repository.js';
 import { S3Service } from '../../common/modules/s3/s3.service.js';
 
@@ -23,7 +23,7 @@ export class BrandService {
 
   async create(
     data: CreateBrandDto,
-    user: UserDocument,
+    user: UserHydratedDocument,
     file?: Express.Multer.File,
   ) {
     const { name } = data;
@@ -72,7 +72,7 @@ export class BrandService {
   async update(
     id: string,
     data: UpdateBrandDto,
-    user: UserDocument,
+    user: UserHydratedDocument,
     file?: Express.Multer.File,
   ) {
 
