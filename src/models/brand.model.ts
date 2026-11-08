@@ -8,6 +8,8 @@ import {
 import { Types } from 'mongoose';
 import { HydratedDocument } from 'mongoose';
 import { IBrand } from '../common/interface/brand.interface.js';
+import { IUser } from '../common/interface/user.interface.js';
+import { generateSlug } from '../common/utils/generate-slug.js';
 
 export type BrandHydratedDocument = HydratedDocument<IBrand>;
 
@@ -21,6 +23,7 @@ export type BrandHydratedDocument = HydratedDocument<IBrand>;
     toObject: { virtuals: true },
 })
 export class Brand {
+    _id: Types.ObjectId
 
     @Prop({
         type: String,
@@ -51,14 +54,15 @@ export class Brand {
         type: Types.ObjectId,
         ref: 'User',
         required: true,
+        allowNull: false
     })
-    createdBy: Types.ObjectId;
+    createdBy: Types.ObjectId | IUser;
 
     @Prop({
         type: Types.ObjectId,
         ref: 'User',
     })
-    updatedBy: Types.ObjectId;
+    updatedBy: Types.ObjectId | IUser;
 
     @Prop({
         type: Date,
@@ -68,9 +72,16 @@ export class Brand {
 
 export const BrandSchema = SchemaFactory.createForClass(Brand);
 
-export const BrandMongooseModule = MongooseModule.forFeature([
+export const BrandMongooseModule = MongooseModule.forFeatureAsync([
     {
         name: Brand.name,
-        schema: BrandSchema,
+        useFactory: () => {
+            const schema = BrandSchema;
+            schema.pre('save', async function () {
+                if (this.isNew || this.isModified('name')) {
+                    this.slug = generateSlug(this.slug);
+                }
+            })
+        }
     },
 ]);
