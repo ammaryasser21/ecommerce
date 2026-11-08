@@ -7,8 +7,9 @@ import {
 
 import { Types } from 'mongoose';
 import { HydratedDocument } from 'mongoose';
+import { IBrand } from '../common/interface/brand.interface.js';
 
-export type BrandDocument = HydratedDocument<Brand>;
+export type BrandHydratedDocument = HydratedDocument<IBrand>;
 
 @Schema({
     timestamps: true,
