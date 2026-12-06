@@ -1,4 +1,3 @@
-
 import {
     CanActivate,
     ExecutionContext,
@@ -6,21 +5,16 @@ import {
     UnauthorizedException,
     NotFoundException,
 } from '@nestjs/common';
-
+import { Reflector } from '@nestjs/core';
+import { GqlExecutionContext } from '@nestjs/graphql';
 import type { Request } from 'express';
 
 import { RedisService } from '../modules/redis/redis.service.js';
-
 import { tokenTypes } from '../enums/token.js';
-
-import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
+import { TOKEN_TYPE_KEY } from '../decorators/token-type.decorator.js';
 import { TokenService } from '../service/token.service.js';
 import { UserRepository } from '../../repository/user.repository.js';
-
-import {
-    TOKEN_TYPE_KEY,
-} from '../decorators/token-type.decorator.js';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -31,6 +25,24 @@ export class AuthGuard implements CanActivate {
         private readonly redisService: RedisService,
         private readonly reflector: Reflector,
     ) { }
+
+    private getRequest(context: ExecutionContext): Request {
+        switch (context.getType<string>()) {
+            case 'http':
+                return context.switchToHttp().getRequest<Request>();
+
+            case 'graphql': {
+                const gqlContext = GqlExecutionContext.create(context).getContext();
+                return gqlContext.req;
+            }
+
+            case 'ws':
+                return context.switchToWs().getClient();
+
+            default:
+                throw new UnauthorizedException('Unsupported execution context');
+        }
+    }
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
 
@@ -54,18 +66,14 @@ export class AuthGuard implements CanActivate {
                 ],
             ) ?? tokenTypes.ACCESS;
 
-        // Get HTTP Request
-        const request = context
-            .switchToHttp()
-            .getRequest<Request>();
+        // Get Request (HTTP / GraphQL / WS)
+        const request = this.getRequest(context);
 
         // Extract Authorization Header
-        const authHeader = request.headers.authorization;
+        const authHeader = request.headers?.authorization;
 
         if (!authHeader) {
-            throw new UnauthorizedException(
-                'Access Token is required',
-            );
+            throw new UnauthorizedException('Access Token is required');
         }
 
         const [scheme, accessToken, extra] = authHeader.split(' ');
@@ -89,9 +97,7 @@ export class AuthGuard implements CanActivate {
         const { id, jti, iat } = decoded;
 
         if (!id || !jti || !iat) {
-            throw new UnauthorizedException(
-                'Invalid access token',
-            );
+            throw new UnauthorizedException('Invalid access token');
         }
 
         // Check Token Revocation in Redis
@@ -101,9 +107,7 @@ export class AuthGuard implements CanActivate {
         });
 
         if (revokedToken) {
-            throw new UnauthorizedException(
-                'Please login again',
-            );
+            throw new UnauthorizedException('Please login again');
         }
 
         // Find User
@@ -122,15 +126,12 @@ export class AuthGuard implements CanActivate {
 
         // Check Credentials Change
         if (user.changeCredentials) {
-
             const logoutTime = Math.floor(
                 user.changeCredentials.getTime() / 1000,
             );
 
             if (logoutTime >= iat) {
-                throw new UnauthorizedException(
-                    'Please login again',
-                );
+                throw new UnauthorizedException('Please login again');
             }
         }
 

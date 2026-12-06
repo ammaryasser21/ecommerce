@@ -15,20 +15,29 @@ import { SharedModule } from './common/modules/shared.module.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { BrandModule } from './modules/brand/brand.module.js';
 import { CategoryModule } from './modules/category/category.module.js';
+import { GraphQLModule } from '@nestjs/graphql';
+import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
+import { join } from 'node:path';
+import { CartModule } from './modules/cart/cart.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+    GraphQLModule.forRoot<ApolloDriverConfig>({
+      autoSchemaFile: join(process.cwd(), 'src/schema.gql'),
+      driver: ApolloDriver,
+      graphiql: true, 
+    }),
     DatabaseModule,
     UsersModule,
     ProductsModule,
     AuthModule,
-    RedisModule,
     SharedModule,
     BrandModule,
-    CategoryModule
+    CategoryModule,
+    CartModule
   ],
   controllers: [AppController],
   providers: [
@@ -52,3 +61,4 @@ import { CategoryModule } from './modules/category/category.module.js';
   ],
 })
 export class AppModule { }
+
