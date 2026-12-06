@@ -82,19 +82,19 @@ export abstract class BaseRepository<T> {
         options?: QueryOptions<T>,
     ) {
 
-        if(Array.isArray(update)){
+        if (Array.isArray(update)) {
             return this.model
-            .findOneAndUpdate(filter, update, {
-                ...options,
-                new: true,
-                updatePipeline:true
-            })
-            .exec(); 
+                .findOneAndUpdate(filter, update, {
+                    new: true,
+                    updatePipeline: true,
+                    ...options,
+                })
+                .exec();
         }
         return this.model
             .findOneAndUpdate(filter, update, {
-                ...options,
                 new: true,
+                ...options,
             })
             .exec();
     }

@@ -1,7 +1,21 @@
-import { Controller } from '@nestjs/common';
+import { Body, Controller, Post } from '@nestjs/common';
 import { OrderService } from './order.service.js';
+import { CreateOrderDto } from './dto/create-order.dto.js';
+import { RequireRoles } from '../../common/decorators/roles.decorator.js';
+import { Role } from '../../common/enums/role.js';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import type { UserHydratedDocument } from '../../models/user.model.js';
 
 @Controller('order')
 export class OrderController {
   constructor(private readonly orderService: OrderService) {}
+
+  @Post()
+  @RequireRoles(Role.ADMIN, Role.USER)
+  create(
+    @Body() createOrderDto: CreateOrderDto,
+    @CurrentUser() user: UserHydratedDocument,
+  ) {
+    return this.orderService.create(createOrderDto, user);
+  }
 }
