@@ -1,0 +1,2 @@
+export const CACHE_TTL_KEY = 'CACHE_TTL_KEY';
+export const PERSONAL_CACHE_KEY = 'PERSONAL_CACHE_KEY';

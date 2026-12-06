@@ -9,10 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { createClient } from 'redis';
 
 import { RedisService } from './redis.service.js';
+import { REDIS_CLIENT } from './redis.constants.js';
 
-export const REDIS_CLIENT = 'REDIS_CLIENT';
-
-@Global()
 @Module({
   providers: [
     {

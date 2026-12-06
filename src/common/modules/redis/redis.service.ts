@@ -22,7 +22,7 @@ import {
   SetTokenParams,
   TokenParams,
 } from '../../interface/redis.interface.js';
-import { REDIS_CLIENT } from './redis.module.js';
+import { REDIS_CLIENT } from './redis.constants.js';
 
 @Injectable()
 export class RedisService implements OnModuleDestroy {
@@ -178,6 +178,25 @@ export class RedisService implements OnModuleDestroy {
   }
 
   // ==================== Key Operations ====================
+
+  cacheKey({
+    url,
+    isPersonal = false,
+    userId,
+  }: {
+    url: string;
+    isPersonal?: boolean;
+    userId?: string;
+  }): string {
+
+    if (isPersonal && !userId) {
+      throw new Error('User ID is required for personal cache');
+    }
+
+    return isPersonal
+      ? `CACHE::${url}::${userId}`
+      : `CACHE::${url}`;
+  }
 
   async keys({ prefix }: KeysParams): Promise<string[]> {
     return this.redisClient.keys(`${prefix}*`);
