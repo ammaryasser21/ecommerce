@@ -19,6 +19,8 @@ import { GraphQLModule } from '@nestjs/graphql';
 import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
 import { join } from 'node:path';
 import { CartModule } from './modules/cart/cart.module.js';
+import { CouponModule } from './modules/coupon/coupon.module.js';
+import { OrderModule } from './modules/order/order.module.js';
 
 @Module({
   imports: [
@@ -37,7 +39,9 @@ import { CartModule } from './modules/cart/cart.module.js';
     SharedModule,
     BrandModule,
     CategoryModule,
-    CartModule
+    CartModule,
+    CouponModule,
+    OrderModule
   ],
   controllers: [AppController],
   providers: [
