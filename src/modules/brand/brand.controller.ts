@@ -17,7 +17,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { Role } from '../../common/enums/role.js';
 import { tokenTypes } from '../../common/enums/token.js';
 
-import type { UserDocument } from '../../models/user.model.js';
+import type { UserHydratedDocument } from '../../models/user.model.js';
 
 import { LoggingInterceptor } from '../../common/interceptors/logging.interceptor.js';
 import { CloudUpload } from '../../common/decorators/upload.decorator.js';
@@ -43,7 +43,7 @@ export class BrandController {
   @Post()
   create(
     @Body() data: CreateBrandDto,
-    @CurrentUser() user: UserDocument,
+    @CurrentUser() user: UserHydratedDocument,
     @UploadedFile() file: Express.Multer.File
 
   ) {
@@ -64,7 +64,7 @@ export class BrandController {
   update(
     @Param('id') { id }: ParamsBrandDto,
     @Body() data: UpdateBrandDto,
-    @CurrentUser() user: UserDocument,
+    @CurrentUser() user: UserHydratedDocument,
     @UploadedFile() file: Express.Multer.File
 
   ) {

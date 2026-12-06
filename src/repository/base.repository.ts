@@ -14,17 +14,6 @@ import { SaveOptions, HydratedDocument } from 'mongoose';
 export abstract class BaseRepository<T> {
     constructor(protected readonly model: Model<T>) { }
 
-    // CREATE
-    create(
-        data: Partial<T>,
-        options?: CreateOptions,
-    ): Promise<HydratedDocument<T>>;
-
-    create(
-        data: Partial<T>[],
-        options?: CreateOptions,
-    ): Promise<HydratedDocument<T>[]>;
-
     // CREATE (One or Many)
     create(
         data: Partial<T>,
@@ -92,6 +81,16 @@ export abstract class BaseRepository<T> {
         update: UpdateQuery<T>,
         options?: QueryOptions<T>,
     ) {
+
+        if(Array.isArray(update)){
+            return this.model
+            .findOneAndUpdate(filter, update, {
+                ...options,
+                new: true,
+                updatePipeline:true
+            })
+            .exec(); 
+        }
         return this.model
             .findOneAndUpdate(filter, update, {
                 ...options,

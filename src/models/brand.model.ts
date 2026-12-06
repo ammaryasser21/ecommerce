@@ -53,8 +53,7 @@ export class Brand {
     @Prop({
         type: Types.ObjectId,
         ref: 'User',
-        required: true,
-        allowNull: false
+        required: true
     })
     createdBy: Types.ObjectId | IUser;
 
@@ -72,7 +71,7 @@ export class Brand {
 
 export const BrandSchema = SchemaFactory.createForClass(Brand);
 
-export const BrandMongooseModule = MongooseModule.forFeatureAsync([
+export const BrandModel = MongooseModule.forFeatureAsync([
     {
         name: Brand.name,
         useFactory: () => {

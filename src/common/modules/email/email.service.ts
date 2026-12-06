@@ -40,7 +40,10 @@ export class EmailService implements OnModuleInit {
 
             this.logger.log('SMTP connection is ready');
         } catch (error) {
-            this.logger.error('SMTP connection failed', error);
+            const message =
+                error instanceof Error ? error.message : String(error);
+
+            this.logger.error(`SMTP connection failed: ${message}`);
         }
     }
 

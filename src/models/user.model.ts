@@ -107,7 +107,7 @@ export class User {
 
 export const UserSchema = SchemaFactory.createForClass(User);
 
-export const UserMongooseModule = MongooseModule.forFeatureAsync([
+export const UserModel = MongooseModule.forFeatureAsync([
     {
         name: User.name,
         useFactory: (
