@@ -9,9 +9,10 @@ import { OrderRepository } from '../../repository/order.repository.js';
 import { CartRepository } from '../../repository/cart.repository.js';
 import { CouponRepository } from '../../repository/coupon.repository.js';
 import { ProductRepository } from '../../repository/product.repository.js';
+import { PaymentModule } from '../../common/modules/payment/payment.module.js';
 
 @Module({
-  imports: [OrderModel, CartModel, CouponModel, ProductModel],
+  imports: [OrderModel, CartModel, CouponModel, ProductModel, PaymentModule],
   controllers: [OrderController],
   providers: [
     OrderService,

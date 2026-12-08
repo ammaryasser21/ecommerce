@@ -1,13 +1,20 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import { OrderRepository } from '../../repository/order.repository.js';
 import { CartRepository } from '../../repository/cart.repository.js';
 import { CouponRepository } from '../../repository/coupon.repository.js';
 import { ProductRepository } from '../../repository/product.repository.js';
+import { StripeService } from '../../common/modules/payment/stripe.service.js';
+import { PaymobService } from '../../common/modules/payment/paymob.service.js';
 import type { UserHydratedDocument } from '../../models/user.model.js';
 import type { CouponHydratedDocument } from '../../models/coupon.model.js';
 import { CouponDiscountType } from '../../common/interface/coupon.interface.js';
+import type { IProduct } from '../../common/interface/product.interface.js';
 import {
   OrderStatus,
   PaymentMethodsEnum,
@@ -23,6 +30,8 @@ export class OrderService {
     private readonly cartRepo: CartRepository,
     private readonly couponRepo: CouponRepository,
     private readonly productRepo: ProductRepository,
+    private readonly stripeService: StripeService,
+    private readonly paymobService: PaymobService,
   ) {}
 
   async create(createOrderDto: CreateOrderDto, user: UserHydratedDocument) {
@@ -206,5 +215,102 @@ export class OrderService {
       message: 'Order confirmed successfully',
       data: order,
     };
+  }
+
+  async checkOutPayment(orderId: string, user: UserHydratedDocument) {
+    const order = await this.orderRepo.findOne(
+      {
+        _id: orderId,
+        userId: user._id,
+        DeletedAt: { $exists: false },
+        paidAt: { $exists: false },
+      },
+      undefined,
+      {
+        populate: {
+          path: 'products.product_id',
+          select: 'name description',
+        },
+      },
+    );
+
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+
+    if (order.status !== OrderStatus.PENDING) {
+      throw new BadRequestException('Only pending orders can be checked out');
+    }
+
+    if (order.payment_method === PaymentMethodsEnum.CASH) {
+      throw new BadRequestException(
+        'Cash orders do not require online payment checkout',
+      );
+    }
+
+    if (order.payment_method === PaymentMethodsEnum.STRIPE) {
+      const lineItems = order.products.map((item) => {
+        const populated = item.product_id as Partial<IProduct>;
+        return {
+          name: populated?.name ?? 'Product',
+          description: populated?.description,
+          unitAmount: item.price,
+          quantity: item.quantity,
+        };
+      });
+
+      const session = await this.stripeService.createCheckoutSession({
+        orderId: order._id.toString(),
+        customerEmail: user.email,
+        currency: order.currency,
+        lineItems,
+        discountPercent: order.discountPercent,
+      });
+
+      await this.orderRepo.updateOne(
+        { _id: order._id },
+        { intentId: session.sessionId },
+      );
+
+      return {
+        message: 'Stripe checkout session created',
+        data: {
+          provider: PaymentMethodsEnum.STRIPE,
+          sessionId: session.sessionId,
+          url: session.url,
+        },
+      };
+    }
+
+    if (order.payment_method === PaymentMethodsEnum.PAYMOB) {
+      const session = await this.paymobService.createCheckoutSession({
+        orderId: order._id.toString(),
+        amount: order.finalPrice,
+        currency: order.currency,
+        billing: {
+          firstName: user.fname,
+          lastName: user.lname,
+          email: user.email,
+          phone: order.phone,
+          address: order.address,
+        },
+      });
+
+      await this.orderRepo.updateOne(
+        { _id: order._id },
+        { intentId: String(session.paymobOrderId) },
+      );
+
+      return {
+        message: 'Paymob checkout session created',
+        data: {
+          provider: PaymentMethodsEnum.PAYMOB,
+          paymobOrderId: session.paymobOrderId,
+          url: session.url,
+        },
+      };
+    }
+
+    throw new BadRequestException('Unsupported payment method');
   }
 }
