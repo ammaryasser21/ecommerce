@@ -185,4 +185,26 @@ export class OrderService {
       await session.endSession();
     }
   }
+
+  async confirmOrder(orderId: string) {
+    const order = await this.orderRepo.findOneAndUpdate(
+      {
+        _id: orderId,
+        status: OrderStatus.PENDING,
+        DeletedAt: { $exists: false },
+      },
+      {
+        status: OrderStatus.PLACED,
+      },
+    );
+
+    if (!order) {
+      throw new BadRequestException('Order not found or cannot be confirmed');
+    }
+
+    return {
+      message: 'Order confirmed successfully',
+      data: order,
+    };
+  }
 }

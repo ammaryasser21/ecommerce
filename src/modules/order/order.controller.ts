@@ -1,6 +1,7 @@
 import { Body, Controller, Post } from '@nestjs/common';
 import { OrderService } from './order.service.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
+import { ConfirmOrderDto } from './dto/confirm-order.dto.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { Role } from '../../common/enums/role.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
@@ -17,5 +18,11 @@ export class OrderController {
     @CurrentUser() user: UserHydratedDocument,
   ) {
     return this.orderService.create(createOrderDto, user);
+  }
+
+  @Post('confirm')
+  @RequireRoles(Role.ADMIN)
+  confirmOrder(@Body() { orderId }: ConfirmOrderDto) {
+    return this.orderService.confirmOrder(orderId);
   }
 }
