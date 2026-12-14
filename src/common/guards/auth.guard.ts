@@ -15,6 +15,7 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 import { TOKEN_TYPE_KEY } from '../decorators/token-type.decorator.js';
 import { TokenService } from '../service/token.service.js';
 import { UserRepository } from '../../repository/user.repository.js';
+import type { IAuthSocket } from '../interface/socket.interface.js';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -26,18 +27,42 @@ export class AuthGuard implements CanActivate {
         private readonly reflector: Reflector,
     ) { }
 
-    private getRequest(context: ExecutionContext): Request {
+    private getAuthContext(context: ExecutionContext): {
+        type: 'http' | 'graphql' | 'ws';
+        target: Request | IAuthSocket;
+        authHeader?: string;
+    } {
         switch (context.getType<string>()) {
-            case 'http':
-                return context.switchToHttp().getRequest<Request>();
+            case 'http': {
+                const req = context.switchToHttp().getRequest<Request>();
+                return {
+                    type: 'http',
+                    target: req,
+                    authHeader: req.headers?.authorization,
+                };
+            }
 
             case 'graphql': {
                 const gqlContext = GqlExecutionContext.create(context).getContext();
-                return gqlContext.req;
+                const req = gqlContext.req as Request;
+                return {
+                    type: 'graphql',
+                    target: req,
+                    authHeader: req?.headers?.authorization,
+                };
             }
 
-            case 'ws':
-                return context.switchToWs().getClient();
+            case 'ws': {
+                const client = context.switchToWs().getClient<IAuthSocket>();
+                const authHeader =
+                    (client.handshake.auth?.token as string | undefined) ??
+                    client.handshake.headers?.authorization;
+                return {
+                    type: 'ws',
+                    target: client,
+                    authHeader,
+                };
+            }
 
             default:
                 throw new UnauthorizedException('Unsupported execution context');
@@ -66,26 +91,30 @@ export class AuthGuard implements CanActivate {
                 ],
             ) ?? tokenTypes.ACCESS;
 
-        // Get Request (HTTP / GraphQL / WS)
-        const request = this.getRequest(context);
-
-        // Extract Authorization Header
-        const authHeader = request.headers?.authorization;
+        // Get Request / Socket (HTTP / GraphQL / WS)
+        const { type, target, authHeader } = this.getAuthContext(context);
 
         if (!authHeader) {
             throw new UnauthorizedException('Access Token is required');
         }
 
-        const [scheme, accessToken, extra] = authHeader.split(' ');
+        const parts = authHeader.trim().split(' ');
+        let accessToken: string | undefined;
 
-        if (
-            scheme !== 'Bearer' ||
-            !accessToken ||
-            extra !== undefined
-        ) {
-            throw new UnauthorizedException(
-                'Authorization header must be: Bearer <token>',
-            );
+        if (type === 'ws' && parts.length === 1) {
+            accessToken = parts[0];
+        } else {
+            const [scheme, token, extra] = parts;
+            if (scheme !== 'Bearer' || !token || extra !== undefined) {
+                throw new UnauthorizedException(
+                    'Authorization header must be: Bearer <token>',
+                );
+            }
+            accessToken = token;
+        }
+
+        if (!accessToken) {
+            throw new UnauthorizedException('Access Token is required');
         }
 
         // Verify Access Token
@@ -111,14 +140,7 @@ export class AuthGuard implements CanActivate {
         }
 
         // Find User
-        const user = await this.userRepo.findOne({
-            filter: { _id: id },
-            projection: {},
-            options: {
-                populate: 'friends',
-                lean: false,
-            },
-        });
+        const user = await this.userRepo.findById(id);
 
         if (!user) {
             throw new NotFoundException('User not found');
@@ -135,8 +157,15 @@ export class AuthGuard implements CanActivate {
             }
         }
 
-        request.user = user;
-        request.payload = decoded;
+        if (type === 'ws') {
+            const client = target as IAuthSocket;
+            client.user = user;
+            client.decoded = decoded;
+        } else {
+            const request = target as Request;
+            request.user = user;
+            request.payload = decoded;
+        }
 
         return true;
     }
