@@ -4,7 +4,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { loggerMiddleware } from './middleware/logger.middleware.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
 
 
   app.useGlobalPipes(

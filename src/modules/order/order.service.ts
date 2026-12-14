@@ -1,19 +1,23 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
-import type { Connection } from 'mongoose';
+import { Types, type Connection } from 'mongoose';
+import type Stripe from 'stripe';
 import { OrderRepository } from '../../repository/order.repository.js';
 import { CartRepository } from '../../repository/cart.repository.js';
 import { CouponRepository } from '../../repository/coupon.repository.js';
 import { ProductRepository } from '../../repository/product.repository.js';
 import { StripeService } from '../../common/modules/payment/stripe.service.js';
-import { PaymobService } from '../../common/modules/payment/paymob.service.js';
 import type { UserHydratedDocument } from '../../models/user.model.js';
 import type { CouponHydratedDocument } from '../../models/coupon.model.js';
-import { CouponDiscountType } from '../../common/interface/coupon.interface.js';
+import {
+  CouponDiscountType,
+  type ICoupon,
+} from '../../common/interface/coupon.interface.js';
 import type { IProduct } from '../../common/interface/product.interface.js';
 import {
   OrderStatus,
@@ -24,6 +28,8 @@ import { CreateOrderDto } from './dto/create-order.dto.js';
 
 @Injectable()
 export class OrderService {
+  private readonly logger = new Logger(OrderService.name);
+
   constructor(
     @InjectConnection() private readonly connection: Connection,
     private readonly orderRepo: OrderRepository,
@@ -31,7 +37,6 @@ export class OrderService {
     private readonly couponRepo: CouponRepository,
     private readonly productRepo: ProductRepository,
     private readonly stripeService: StripeService,
-    private readonly paymobService: PaymobService,
   ) {}
 
   async create(createOrderDto: CreateOrderDto, user: UserHydratedDocument) {
@@ -227,10 +232,16 @@ export class OrderService {
       },
       undefined,
       {
-        populate: {
-          path: 'products.product_id',
-          select: 'name description',
-        },
+        populate: [
+          {
+            path: 'products.product_id',
+            select: 'name description',
+          },
+          {
+            path: 'couponId',
+            select: 'type discount',
+          },
+        ],
       },
     );
 
@@ -249,6 +260,26 @@ export class OrderService {
     }
 
     if (order.payment_method === PaymentMethodsEnum.STRIPE) {
+      // Reuse existing open Stripe Checkout Session to prevent duplicate sessions
+      if (order.intentId?.startsWith('cs_')) {
+        try {
+          const existingSession =
+            await this.stripeService.retrieveCheckoutSession(order.intentId);
+          if (existingSession.status === 'open' && existingSession.url) {
+            return {
+              message: 'Stripe checkout session retrieved',
+              data: {
+                provider: PaymentMethodsEnum.STRIPE,
+                sessionId: existingSession.id,
+                url: existingSession.url,
+              },
+            };
+          }
+        } catch {
+          // Session not found or inaccessible; fall through to create a new one
+        }
+      }
+
       const lineItems = order.products.map((item) => {
         const populated = item.product_id as Partial<IProduct>;
         return {
@@ -259,12 +290,19 @@ export class OrderService {
         };
       });
 
+      const populatedCoupon = order.couponId as Partial<ICoupon> | undefined;
+      const isFixedCoupon = populatedCoupon?.type === CouponDiscountType.FIXED;
+      const discountAmount = isFixedCoupon
+        ? Math.max(0, Number((order.totalPrice - order.finalPrice).toFixed(2)))
+        : undefined;
+
       const session = await this.stripeService.createCheckoutSession({
         orderId: order._id.toString(),
         customerEmail: user.email,
         currency: order.currency,
         lineItems,
-        discountPercent: order.discountPercent,
+        discountPercent: isFixedCoupon ? undefined : order.discountPercent,
+        discountAmount,
       });
 
       await this.orderRepo.updateOne(
@@ -282,35 +320,153 @@ export class OrderService {
       };
     }
 
-    if (order.payment_method === PaymentMethodsEnum.PAYMOB) {
-      const session = await this.paymobService.createCheckoutSession({
-        orderId: order._id.toString(),
-        amount: order.finalPrice,
-        currency: order.currency,
-        billing: {
-          firstName: user.fname,
-          lastName: user.lname,
-          email: user.email,
-          phone: order.phone,
-          address: order.address,
-        },
-      });
+    throw new BadRequestException('Unsupported payment method');
+  }
 
-      await this.orderRepo.updateOne(
-        { _id: order._id },
-        { intentId: String(session.paymobOrderId) },
+  async handleStripeWebhook(
+    rawBody: Buffer | undefined,
+    signature: string | undefined,
+  ) {
+    if (!rawBody || !signature) {
+      throw new BadRequestException(
+        'Missing raw request body or stripe-signature header',
       );
-
-      return {
-        message: 'Paymob checkout session created',
-        data: {
-          provider: PaymentMethodsEnum.PAYMOB,
-          paymobOrderId: session.paymobOrderId,
-          url: session.url,
-        },
-      };
     }
 
-    throw new BadRequestException('Unsupported payment method');
+    const event = this.stripeService.constructWebhookEvent(rawBody, signature);
+
+    switch (event.type) {
+      case 'checkout.session.completed': {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const orderId = session.metadata?.orderId;
+
+        if (!orderId || session.payment_status !== 'paid') {
+          break;
+        }
+
+        const order = await this.orderRepo.findOne({
+          _id: orderId,
+          status: OrderStatus.PENDING,
+          paidAt: { $exists: false },
+        });
+
+        if (!order) {
+          break;
+        }
+
+        // Defense-in-depth: verify paid amount and currency match the stored order
+        const expectedAmountCents = Math.round(order.finalPrice * 100);
+        const expectedCurrency = order.currency.toLowerCase();
+
+        if (
+          session.amount_total !== expectedAmountCents ||
+          session.currency?.toLowerCase() !== expectedCurrency
+        ) {
+          this.logger.error(
+            `Stripe webhook mismatch for order ${orderId}: expected ${expectedAmountCents} ${expectedCurrency}, got ${session.amount_total} ${session.currency}`,
+          );
+          throw new BadRequestException(
+            'Payment amount or currency does not match order',
+          );
+        }
+
+        const paymentIntentId =
+          typeof session.payment_intent === 'string'
+            ? session.payment_intent
+            : session.payment_intent?.id;
+
+        await this.orderRepo.findOneAndUpdate(
+          {
+            _id: orderId,
+            status: OrderStatus.PENDING,
+            paidAt: { $exists: false },
+          },
+          {
+            status: OrderStatus.PLACED,
+            paidAt: new Date(),
+            ...(paymentIntentId ? { intentId: paymentIntentId } : {}),
+          },
+        );
+        break;
+      }
+
+      case 'checkout.session.expired': {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const orderId = session.metadata?.orderId;
+        if (!orderId) break;
+
+        const dbSession = await this.connection.startSession();
+        try {
+          await dbSession.withTransaction(async () => {
+            const expiredOrder = await this.orderRepo.findOneAndUpdate(
+              {
+                _id: orderId,
+                status: OrderStatus.PENDING,
+                paidAt: { $exists: false },
+              },
+              {
+                status: OrderStatus.CANCELLED,
+              },
+              { session: dbSession },
+            );
+
+            if (!expiredOrder) return;
+
+            for (const item of expiredOrder.products) {
+              await this.productRepo.findOneAndUpdate(
+                { _id: item.product_id },
+                { $inc: { stock: item.quantity } },
+                { session: dbSession },
+              );
+            }
+
+            if (expiredOrder.couponId) {
+              const couponObjectId =
+                expiredOrder.couponId instanceof Types.ObjectId
+                  ? expiredOrder.couponId
+                  : expiredOrder.couponId._id;
+
+              if (couponObjectId) {
+                await this.couponRepo.findOneAndUpdate(
+                  { _id: couponObjectId },
+                  { $pull: { usedBy: { userId: expiredOrder.userId } } },
+                  { session: dbSession },
+                );
+              }
+            }
+          });
+        } finally {
+          await dbSession.endSession();
+        }
+        break;
+      }
+
+      case 'charge.refunded': {
+        const charge = event.data.object as Stripe.Charge;
+        const paymentIntentId =
+          typeof charge.payment_intent === 'string'
+            ? charge.payment_intent
+            : charge.payment_intent?.id;
+
+        if (paymentIntentId) {
+          await this.orderRepo.findOneAndUpdate(
+            {
+              intentId: paymentIntentId,
+              refundedAt: { $exists: false },
+            },
+            {
+              refundedAt: new Date(),
+              status: OrderStatus.CANCELLED,
+            },
+          );
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+
+    return { received: true };
   }
 }
