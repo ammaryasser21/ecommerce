@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { CartModule } from './modules/cart/cart.module.js';
 import { CouponModule } from './modules/coupon/coupon.module.js';
 import { OrderModule } from './modules/order/order.module.js';
+import { RealtimeModule } from './modules/realtime/realtime.module.js';
 
 @Module({
   imports: [
@@ -41,7 +42,8 @@ import { OrderModule } from './modules/order/order.module.js';
     CategoryModule,
     CartModule,
     CouponModule,
-    OrderModule
+    OrderModule,
+    RealtimeModule
   ],
   controllers: [AppController],
   providers: [
