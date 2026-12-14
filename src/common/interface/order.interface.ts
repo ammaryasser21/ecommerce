@@ -13,7 +13,6 @@ export enum OrderStatus {
 
 export enum PaymentMethodsEnum {
   STRIPE = 'stripe',
-  PAYMOB = 'paymob',
   CASH = 'cash',
 }
 
